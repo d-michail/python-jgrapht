@@ -7,7 +7,7 @@ Matching
 
 Maximum cardinality and maximum weight matchings in general and bipartite graphs, perfect
 matchings and greedy approximations. Matchings are returned as :class:`Matching` objects with their
-edges and weight. (For the cardinality algorithms the weight is the number of edges.)
+edges and weight, the sum of the matched edge weights.
 
 Example
 =======

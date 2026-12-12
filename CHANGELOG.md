@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.0.1] - 2026-12-12
+
+### Added
+- `overlapping_clustering`: overlapping communities by friendship group inference (Rees and
+  Gallagher); a vertex may be in several clusters, and isolated vertices are in none.
+- `egonet`: the subgraph of the vertices within a radius of a vertex, with or without it, keeping
+  the edges, weights and attributes of the graph.
+- `radius` option of `single_source_distances` and `single_source_paths` with `algorithm="bfs"`:
+  only the vertices at most `radius` edges away.
+
+### Changed
+- Built on `jgrapht` and `jgrapht-io` 1.0.2. `greedy_modularity_clustering` and
+  `label_propagation_clustering` no longer reproduce Java's hash iteration order: greedy
+  modularity may list the same clusters in another order, and label propagation may pick
+  different (equally random) labels for a given seed.
+- `write_graph` / `graph_to_string` write GEXF 1.3.
+- `Matching.weight` is the sum of the matched edge weights for every algorithm, including
+  `maximum_matching` and `bipartite_maximum_matching`, which reported the number of edges; use
+  `len(matching)` for the cardinality.
+- CSV import rejects empty input in every format, not only the matrix format.
+
+### Fixed
+- `minimum_mean_cycle` (Howard) could loop forever or return a cycle not matching its weight.
+- `k_shortest_paths` with Eppstein could miss paths.
+- `is_biconnected` reported a disconnected graph with a single block as biconnected.
+
 ## [2.0.0] - 2026-11-01
 Complete rewrite on top of the Rust crate
 [`jgrapht`](https://crates.io/crates/jgrapht) ([source](https://github.com/d-michail/jgrapht-rs)). This is a breaking change from the 1.x

@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use jgrapht::alg::clustering::{
-    GirvanNewmanClustering, GreedyModularityAlgorithm, UndirectedModularityMeasurer,
-    k_spanning_tree_clustering as rust_k_spanning_tree,
+    GirvanNewmanClustering, GreedyModularityAlgorithm, OverlappingClustering,
+    UndirectedModularityMeasurer, k_spanning_tree_clustering as rust_k_spanning_tree,
     label_propagation as rust_label_propagation,
 };
 use jgrapht::alg::interfaces::ClusteringAlgorithm;
@@ -86,6 +86,31 @@ fn greedy_modularity_clustering(
     })
 }
 
+/// Overlapping communities by friendship group inference (Rees and Gallagher), as lists of
+/// vertices.
+///
+/// Unlike the other clusterings this is not a partition: a vertex may belong to several
+/// clusters, and isolated vertices belong to none. ``radius`` is the radius of the egonet of each
+/// vertex in which friendship groups are sought; ``0`` finds no clusters.
+#[pyfunction]
+#[pyo3(signature = (graph, radius=1))]
+fn overlapping_clustering(
+    py: Python<'_>,
+    graph: &Bound<'_, PyAny>,
+    radius: usize,
+) -> PyResult<Vec<Vec<Py<PyAny>>>> {
+    dispatch!(graph, |g, lab| {
+        let clustering = OverlappingClustering::new(g)
+            .radius(radius)
+            .clustering()
+            .map_err(graph_error)?;
+        Ok(clustering
+            .iter()
+            .map(|c| lab.vertices(py, c.iter().copied()))
+            .collect())
+    })
+}
+
 /// The modularity of a partition of an undirected graph; ``clusters`` is a list of vertex
 /// collections covering every vertex exactly once.
 #[pyfunction]
@@ -114,6 +139,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(k_spanning_tree_clustering, m)?)?;
     m.add_function(wrap_pyfunction!(girvan_newman_clustering, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_modularity_clustering, m)?)?;
+    m.add_function(wrap_pyfunction!(overlapping_clustering, m)?)?;
     m.add_function(wrap_pyfunction!(modularity, m)?)?;
     Ok(())
 }

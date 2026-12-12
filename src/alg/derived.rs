@@ -9,7 +9,9 @@ use jgrapht::{Graph as _, GraphExt as _};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::error::GraphError;
+use jgrapht::alg::shortestpath::BfsShortestPath;
+
+use crate::error::{GraphError, graph_error};
 use crate::graph::Graph;
 use crate::labels::{EdgeId, dispatch, spec_value};
 
@@ -212,6 +214,47 @@ fn induced_subgraph(
     parts.restrict(py, &keep, &edge_keep).build(py)
 }
 
+/// The egonet of ``ego``: the subgraph induced by the vertices at most ``radius`` edges from
+/// ``ego``, without self-loops.
+///
+/// Distances count edges (weights are ignored); in a directed graph they follow edge directions,
+/// so the egonet holds the vertices ``ego`` reaches. ``radius=0`` gives ``ego`` alone, and
+/// ``include_ego=False`` leaves out ``ego`` and its edges. Like :func:`induced_subgraph` the
+/// result keeps the edges, weights and attributes of ``graph``, and its vertices are in the
+/// order of ``graph``.
+#[pyfunction]
+#[pyo3(signature = (graph, ego, radius=1, include_ego=true))]
+fn egonet(
+    py: Python<'_>,
+    graph: &Bound<'_, PyAny>,
+    ego: &Bound<'_, PyAny>,
+    radius: usize,
+    include_ego: bool,
+) -> PyResult<Py<Graph>> {
+    let reached: Vec<Py<PyAny>> = dispatch!(graph, |g, lab| {
+        let s = lab.vertex_id(py, ego)?;
+        if !g.contains_vertex(&s) {
+            return Err(crate::labels::not_found("vertex", ego));
+        }
+        let paths = BfsShortestPath::new(g)
+            .single_source_within(&s, radius as f64)
+            .map_err(graph_error)?;
+        Ok(paths
+            .dist
+            .keys()
+            .filter(|v| include_ego || **v != s)
+            .map(|v| lab.vertex_obj(py, *v))
+            .collect::<Vec<_>>())
+    })?;
+    let parts = Parts::extract(py, graph)?;
+    let chosen = vertex_index(py, &parts, pyo3::types::PyList::new(py, reached)?.as_any())?;
+    let keep: Vec<bool> = (0..parts.vertices.len())
+        .map(|i| chosen.contains_key(&i))
+        .collect();
+    let edge_keep: Vec<bool> = parts.edges.iter().map(|(_, s, t, _)| s != t).collect();
+    parts.restrict(py, &keep, &edge_keep).build(py)
+}
+
 /// The subgraph made of the given ``edges`` and their endpoints.
 #[pyfunction]
 fn edge_subgraph(
@@ -298,7 +341,9 @@ fn graph_union(
             None => {
                 let i = result.vertices.len();
                 result.vertices.push(v.clone_ref(py));
-                result.vertex_attrs.push(attrs.as_ref().map(|d| d.clone_ref(py)));
+                result
+                    .vertex_attrs
+                    .push(attrs.as_ref().map(|d| d.clone_ref(py)));
                 vindex.set_item(v, i)?;
                 i
             }
@@ -329,7 +374,9 @@ fn graph_union(
         }
         eindex.set_item(&obj, result.edges.len())?;
         result.edges.push((obj, s, t, *w));
-        result.edge_attrs.push(attrs.as_ref().map(|d| d.clone_ref(py)));
+        result
+            .edge_attrs
+            .push(attrs.as_ref().map(|d| d.clone_ref(py)));
     }
     result.graph_attrs = merged(py, &result.graph_attrs, &b.graph_attrs)?;
     if result.weighted {
@@ -396,6 +443,7 @@ fn as_unweighted(py: Python<'_>, graph: &Bound<'_, PyAny>) -> PyResult<Py<Graph>
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(copy_graph, m)?)?;
     m.add_function(wrap_pyfunction!(induced_subgraph, m)?)?;
+    m.add_function(wrap_pyfunction!(egonet, m)?)?;
     m.add_function(wrap_pyfunction!(edge_subgraph, m)?)?;
     m.add_function(wrap_pyfunction!(graph_union, m)?)?;
     m.add_function(wrap_pyfunction!(as_undirected, m)?)?;

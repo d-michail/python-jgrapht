@@ -2,7 +2,8 @@
 Community detection
 ===================
 
-Split a social network into communities with label propagation.
+Split a social network into communities with label propagation, greedy modularity and
+overlapping clustering.
 """
 
 import matplotlib.pyplot as plt
@@ -32,3 +33,15 @@ plt.show()
 # Another method, greedy modularity maximization, usually finds communities of a better quality.
 
 print([sorted(c) for c in jg.greedy_modularity_clustering(g)][:2])
+
+# %%
+# Communities can also overlap. Overlapping clustering merges the friendship groups found around
+# every vertex, so a vertex may belong to several communities.
+
+overlapping = jg.overlapping_clustering(g)
+print(len(overlapping), "communities of sizes", sorted(len(c) for c in overlapping))
+counts = {}
+for community in overlapping:
+    for v in community:
+        counts[v] = counts.get(v, 0) + 1
+print("in several communities:", sorted(v for v, n in counts.items() if n > 1))

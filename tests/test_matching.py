@@ -10,17 +10,14 @@ PENTAGON = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]  # max matching 2, never per
 PATH4_W = ([(0, 1), (1, 2), (2, 3)], [1.0, 5.0, 1.0])
 
 
-def check_valid(g, m, cardinality=False):
-    """The matched edges share no vertex, and the weight is the sum of their weights (or, for the
-    cardinality algorithms, their number)."""
+def check_valid(g, m):
+    """The matched edges share no vertex, and the weight is the sum of their weights."""
     seen = []
     for e in m:
         seen += [g.edge_source(e), g.edge_target(e)]
     assert len(seen) == len(set(seen))
     assert set(seen) == m.matched_vertices
-    assert m.weight == pytest.approx(
-        len(m) if cardinality else sum(g.edge_weight(e) for e in m)
-    )
+    assert m.weight == pytest.approx(sum(g.edge_weight(e) for e in m))
     assert len(m) == len(m.edges)
     assert list(m) == m.edges
     for v in range(len(g)):
@@ -53,6 +50,44 @@ def test_greedy_maximum_matching_is_maximal(sparse):
     # maximal: no edge has both endpoints unmatched
     for e in g.edges():
         assert m.is_matched(g.edge_source(e)) or m.is_matched(g.edge_target(e))
+
+
+# Non-unit weights, so the weight sum differs from the number of matched edges.
+TRIANGLE_TAIL_W = [2.5, 7.0, 11.0, 0.25]  # the only perfect matching {01, 23} weighs 2.75
+PATH4_BIP_W = [2.5, 9.0, 0.25]  # bipartite path 0-1-2-3, only maximum matching {01, 23}
+
+
+@both
+@pytest.mark.parametrize("alg", ["sparse_edmonds", "dense_edmonds"])
+def test_maximum_matching_weight_is_the_weight_sum(sparse, alg):
+    g = build(4, TRIANGLE_TAIL, TRIANGLE_TAIL_W, sparse=sparse)
+    m = jg.maximum_matching(g, alg)
+    assert len(m) == 2 and m.weight == pytest.approx(2.75)
+    check_valid(g, m)
+
+
+@both
+def test_bipartite_maximum_matching_weight_is_the_weight_sum(sparse):
+    g = build(4, PATH4_W[0], PATH4_BIP_W, sparse=sparse)
+    for left, right in (([0, 2], [1, 3]), (None, None)):
+        m = jg.bipartite_maximum_matching(g, left, right)
+        assert len(m) == 2 and m.weight == pytest.approx(2.75)
+        check_valid(g, m)
+
+
+@both
+@pytest.mark.parametrize("alg", ["sparse_edmonds", "dense_edmonds", "greedy"])
+@pytest.mark.parametrize("seed", range(4))
+def test_maximum_matching_weight_on_random_weighted_graphs(sparse, alg, seed):
+    rnd = random.Random(seed)
+    n = 12
+    edges = [(u, v) for u in range(n) for v in range(u + 1, n) if rnd.random() < 0.3]
+    weights = [rnd.uniform(0.1, 10.0) for _ in edges]
+    g = build(n, edges, weights, sparse=sparse)
+    m = jg.maximum_matching(g, alg)
+    check_valid(g, m)
+    if m:
+        assert m.weight != pytest.approx(len(m))
 
 
 @both
@@ -202,6 +237,6 @@ def test_graph_with_hashable_vertices_and_edges():
     g.add_edge("b", "c", edge="bc", weight=1.0)
     m = jg.maximum_matching(g)
     assert set(m.edges) == {"ab", ("cd", 1)} and m.is_perfect()
-    assert m.weight == 2.0  # cardinality algorithms count edges, not edge weights
+    assert m.weight == 3.0  # the sum of the matched edge weights, as for every matching
     assert m.matched_vertices == {"a", "b", "c", "d"} and m.is_matched("a")
     assert not m.is_matched("zzz")

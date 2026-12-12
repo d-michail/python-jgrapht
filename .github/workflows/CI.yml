@@ -53,9 +53,9 @@ jobs:
       - name: Install wheel and run tests
         shell: bash
         run: |
-          pip install --upgrade pip
-          pip install dist/*.whl
-          pip install pytest matplotlib networkx pydot
+          python -m pip install --upgrade pip
+          python -m pip install dist/*.whl
+          python -m pip install pytest matplotlib networkx pydot
           pytest
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
@@ -74,8 +74,8 @@ jobs:
           python-version: "3.12"
       - name: Build docs
         run: |
-          pip install --upgrade pip
-          pip install -e ".[docs]"
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[docs]"
           make -C docs html
       - name: Upload docs artifact
         uses: actions/upload-artifact@v4
