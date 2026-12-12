@@ -32,6 +32,41 @@ def test_bfs_ignores_weights(sparse):
 
 
 @both
+def test_bfs_within_radius(sparse):
+    # path 0 - 1 - 2 - 3 - 4 with a chord 0 - 2, weights ignored
+    g = build(5, [(0, 1), (1, 2), (2, 3), (3, 4), (0, 2)], [9.0] * 5, sparse=sparse)
+    assert jg.single_source_distances(g, 0, "bfs", radius=0) == {0: 0.0}
+    assert jg.single_source_distances(g, 0, "bfs", radius=1) == {0: 0.0, 1: 1.0, 2: 1.0}
+    assert jg.single_source_distances(g, 0, "bfs", radius=2) == {0: 0.0, 1: 1.0, 2: 1.0, 3: 2.0}
+    assert jg.single_source_distances(g, 0, "bfs", radius=10) == jg.single_source_distances(
+        g, 0, "bfs"
+    )
+    paths = jg.single_source_paths(g, 0, "bfs", radius=2)
+    assert sorted(paths) == [0, 1, 2, 3]
+    assert paths[3].vertices == [0, 2, 3] and paths[3].weight == 2.0
+
+
+@both
+def test_bfs_radius_follows_directions(sparse):
+    g = build(4, [(0, 1), (2, 0), (1, 3)], directed=True, sparse=sparse)
+    assert jg.single_source_distances(g, 0, "bfs", radius=1) == {0: 0.0, 1: 1.0}
+
+
+@both
+def test_radius_needs_bfs(sparse):
+    g = build(3, [(0, 1), (1, 2)], sparse=sparse)
+    for alg in ("dijkstra", "bellman_ford"):
+        with pytest.raises(jg.GraphError, match="radius"):
+            jg.single_source_distances(g, 0, alg, radius=1)
+        with pytest.raises(jg.GraphError, match="radius"):
+            jg.single_source_paths(g, 0, alg, radius=1)
+    with pytest.raises(jg.GraphError):
+        jg.single_source_distances(g, 99, "bfs", radius=1)
+    with pytest.raises(TypeError):
+        jg.single_source_distances(g, 0, "bfs", radius=1.5)
+
+
+@both
 def test_unreachable_in_new_algorithms(sparse):
     g = build(3, [(0, 1)], [1.0], directed=True, sparse=sparse)
     for alg in ("bidirectional_dijkstra", "bfs", "delta_stepping"):

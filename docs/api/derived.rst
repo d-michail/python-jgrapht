@@ -6,8 +6,8 @@ Derived graphs
 .. currentmodule:: jgrapht
 
 Functions that build a new graph from an existing one, keeping the vertex and edge objects:
-copies, induced and edge subgraphs, unions, reversed and undirected versions, and re-weighted
-versions. Each function returns a new, independent :class:`Graph`: later changes to the original
+copies, induced and edge subgraphs, egonets, unions, reversed and undirected versions, and
+re-weighted versions. Each function returns a new, independent :class:`Graph`: later changes to the original
 do not show up in the result, and changing the result does not change the original.
 
 Example
@@ -32,6 +32,7 @@ Functions
 
 .. autofunction:: copy_graph
 .. autofunction:: induced_subgraph
+.. autofunction:: egonet
 .. autofunction:: edge_subgraph
 .. autofunction:: graph_union
 .. autofunction:: as_undirected

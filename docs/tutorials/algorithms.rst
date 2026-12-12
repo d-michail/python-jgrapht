@@ -78,6 +78,32 @@ need weights as an input of their own (flow capacities, supplies) say so in thei
   >>> jg.shortest_path(w, 0, 15).weight
   8.0
 
+The weight of a matching is the sum of the weights of its edges, whatever the algorithm; its
+length is the number of edges.
+
+.. code-block:: pycon
+
+  >>> m = jg.maximum_matching(w)
+  >>> len(m), m.weight
+  (8, 16.0)
+
+Neighbourhoods
+--------------
+
+Breadth-first search with a ``radius`` stops after that many edges, and :func:`egonet` returns
+the graph around a vertex as a new :class:`Graph` with the original edges and attributes.
+
+.. code-block:: pycon
+
+  >>> sorted(jg.single_source_distances(g, 0, 'bfs', radius=2))
+  [0, 1, 2, 4, 5, 8]
+  >>> ego = jg.egonet(g, 5)
+  >>> sorted(ego.vertices()), ego.edge_count()
+  ([1, 4, 5, 6, 9], 4)
+  >>> ring = jg.egonet(g, 5, radius=2, include_ego=False)
+  >>> len(ring), 5 in ring
+  (10, False)
+
 Callbacks
 ---------
 

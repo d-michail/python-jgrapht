@@ -35,9 +35,8 @@ impl Matching {
         self.edges.iter().map(|e| e.clone_ref(py)).collect()
     }
 
-    /// Total weight of the matched edges. The maximum cardinality algorithms
-    /// (:func:`maximum_matching`, :func:`bipartite_maximum_matching`) report the number of
-    /// edges instead.
+    /// Total weight of the matched edges, for every algorithm (``len(matching)`` is the
+    /// cardinality).
     #[getter]
     fn weight(&self) -> f64 {
         self.weight

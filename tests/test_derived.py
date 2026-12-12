@@ -48,6 +48,39 @@ def test_induced_subgraph():
     assert sorted(jg.induced_subgraph(sp, [1, 2, 3]).edges()) == [1, 2]
 
 
+@pytest.mark.parametrize("sparse", [False, True])
+def test_egonet(sparse):
+    # triangle 0, 1, 2, then the path 2 - 3 - 4, and a self-loop on 1
+    edges = [(0, 1), (0, 2), (1, 2), (2, 3), (3, 4), (1, 1)]
+    g = build(5, edges, weights=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], sparse=sparse)
+    e = jg.egonet(g, 0)
+    assert isinstance(e, jg.Graph) and e.weighted
+    assert sorted(e.vertices()) == [0, 1, 2]
+    assert sorted(e.edges()) == [0, 1, 2]  # the source edges, without the self-loop
+    assert e.edge_weight(2) == 3.0
+    e = jg.egonet(g, 0, radius=2, include_ego=False)
+    assert sorted(e.vertices()) == [1, 2, 3] and sorted(e.edges()) == [2, 3]
+    e = jg.egonet(g, 4, radius=0)
+    assert e.vertices() == [4] and e.edges() == []
+    assert sorted(jg.egonet(g, 0, radius=10).vertices()) == [0, 1, 2, 3, 4]
+    with pytest.raises(jg.GraphError):
+        jg.egonet(g, 99)
+
+
+def test_egonet_keeps_objects_attributes_and_follows_directions():
+    g = labelled(directed=True, weighted=True)  # a -> b -> c -> d, a -> c
+    g.vertex_attrs["b"]["color"] = "red"
+    g.edge_attrs["e1"]["kind"] = "x"
+    e = jg.egonet(g, "a")
+    assert sorted(e.vertices()) == ["a", "b", "c"] and e.directed
+    assert sorted(e.edges()) == ["e1", "e2", "e4"]
+    assert e.vertex_attrs["b"] == {"color": "red"} and e.edge_attrs["e1"] == {"kind": "x"}
+    e.vertex_attrs["b"]["color"] = "blue"
+    assert g.vertex_attrs["b"]["color"] == "red"  # an independent copy
+    assert jg.egonet(g, "d").vertices() == ["d"]  # nothing leaves d
+    assert sorted(jg.egonet(g, "b", radius=2).vertices()) == ["b", "c", "d"]
+
+
 def test_edge_subgraph():
     g = labelled()
     s = jg.edge_subgraph(g, ["e3", "e1"])

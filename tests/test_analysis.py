@@ -404,3 +404,35 @@ def test_rescale_layout(sparse):
     assert max(max(abs(x - 2.0) for x in xs), max(abs(y - 2.0) for y in ys)) == pytest.approx(2.0)
     with pytest.raises(jg.GraphError):
         jg.rescale_layout(g, pos, scale=0.0)
+
+
+# ------------------------------------------------------------ overlapping clustering
+
+BOWTIE = [(0, 1), (1, 2), (0, 2), (2, 3), (3, 4), (2, 4)]  # two triangles sharing vertex 2
+
+
+@both
+def test_overlapping_clustering_shares_vertices(sparse):
+    g = build(5, BOWTIE, sparse=sparse)
+    assert as_sets(jg.overlapping_clustering(g)) == [{0, 1, 2}, {2, 3, 4}]
+    # with radius 2 every egonet is the whole graph
+    assert as_sets(jg.overlapping_clustering(g, radius=2)) == [set(range(5))]
+
+
+@both
+def test_overlapping_clustering_skips_isolated_vertices(sparse):
+    g = build(7, [(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)], sparse=sparse)
+    assert as_sets(jg.overlapping_clustering(g)) == [{0, 1, 2}, {3, 4, 5}]  # 6 is in none
+    assert jg.overlapping_clustering(g, radius=0) == []
+    assert jg.overlapping_clustering(build(3, [], sparse=sparse)) == []
+
+
+def test_overlapping_clustering_with_hashable_vertices():
+    g = jg.Graph()
+    for v in "abc":
+        g.add_vertex(v)
+    for u, v in [("a", "b"), ("b", "c"), ("a", "c")]:
+        g.add_edge(u, v)
+    assert [set(c) for c in jg.overlapping_clustering(g)] == [{"a", "b", "c"}]
+    with pytest.raises(OverflowError):
+        jg.overlapping_clustering(g, radius=-1)

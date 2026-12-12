@@ -6,7 +6,9 @@ Clustering
 .. currentmodule:: jgrapht
 
 Community detection and graph clustering (label propagation, greedy modularity, Girvan-Newman,
-k-spanning-tree clustering) and the modularity measure. Clusterings are lists of vertex lists.
+k-spanning-tree clustering), overlapping communities, and the modularity measure. Clusterings are
+lists of vertex lists. All but :func:`overlapping_clustering` are partitions; in an overlapping
+clustering a vertex may belong to several clusters, or to none.
 
 Example
 =======
@@ -28,4 +30,5 @@ Functions
 .. autofunction:: k_spanning_tree_clustering
 .. autofunction:: girvan_newman_clustering
 .. autofunction:: greedy_modularity_clustering
+.. autofunction:: overlapping_clustering
 .. autofunction:: modularity

@@ -52,7 +52,7 @@ and change directly:
 * Attributes are not used by the algorithms, but you can read them from callbacks, for example from
   an A\* heuristic.
 * **Copies.** The functions that copy a graph (:func:`copy_graph`, :func:`induced_subgraph`,
-  :func:`edge_subgraph`, :func:`as_undirected`, :func:`reverse_edges`, :func:`as_weighted`,
+  :func:`egonet`, :func:`edge_subgraph`, :func:`as_undirected`, :func:`reverse_edges`, :func:`as_weighted`,
   :func:`as_unweighted`) copy the attribute dicts, so the result is independent of the original; the
   values are shared, not copied. :func:`graph_union` merges them, and where both graphs have the same
   attribute the value of the second graph is used. Graphs that algorithms and generators create start
