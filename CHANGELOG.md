@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.1.0] - 2026-12-23
+
+### Added
+- `louvain_clustering` and `leiden_clustering`: communities of undirected graphs, weighted or not,
+  with a `resolution` parameter and a `seed`. Leiden optimises modularity or the Constant Potts
+  Model (`quality="cpm"`).
+
+### Changed
+- Built on `jgrapht` and `jgrapht-io` 1.1.0.
+
 ## [2.0.1] - 2026-12-12
 
 ### Added

@@ -2,10 +2,10 @@ __title__ = "JGraphT"
 __description__ = "Python bindings for the JGraphT graph library"
 __url__ = "https://github.com/d-michail/python-jgrapht"
 
-__version__ = "2.0.1"
+__version__ = "2.1.0"
 # Version of the underlying `jgrapht` Rust crate (https://github.com/d-michail/jgrapht-rs)
 # that this build was compiled against.
-__backend_version__ = "1.0.2"
+__backend_version__ = "1.1.0"
 
 __author__ = "Dimitrios Michail"
 __author_email__ = ""
