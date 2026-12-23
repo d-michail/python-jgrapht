@@ -3,8 +3,9 @@
 use std::collections::HashSet;
 
 use jgrapht::alg::clustering::{
-    GirvanNewmanClustering, GreedyModularityAlgorithm, OverlappingClustering,
-    UndirectedModularityMeasurer, k_spanning_tree_clustering as rust_k_spanning_tree,
+    GirvanNewmanClustering, GreedyModularityAlgorithm, LeidenClustering, LouvainClustering,
+    OverlappingClustering, Quality, UndirectedModularityMeasurer,
+    k_spanning_tree_clustering as rust_k_spanning_tree,
     label_propagation as rust_label_propagation,
 };
 use jgrapht::alg::interfaces::ClusteringAlgorithm;
@@ -12,7 +13,7 @@ use pyo3::prelude::*;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
-use crate::error::graph_error;
+use crate::error::{GraphError, graph_error};
 use crate::labels::{dispatch, dispatch_undirected};
 
 fn rng(seed: Option<u64>) -> StdRng {
@@ -86,6 +87,70 @@ fn greedy_modularity_clustering(
     })
 }
 
+/// Communities of an undirected graph by the Louvain method, as lists of vertices.
+///
+/// Edge weights must be finite and non-negative. A larger ``resolution`` gives smaller
+/// communities. ``seed`` makes the result reproducible. A community may be internally
+/// disconnected; :func:`leiden_clustering` refines communities to avoid that.
+#[pyfunction]
+#[pyo3(signature = (graph, resolution=1.0, seed=None))]
+fn louvain_clustering(
+    py: Python<'_>,
+    graph: &Bound<'_, PyAny>,
+    resolution: f64,
+    seed: Option<u64>,
+) -> PyResult<Vec<Vec<Py<PyAny>>>> {
+    dispatch_undirected!(graph, |g, lab| {
+        let clustering = LouvainClustering::new(g, resolution, rng(seed))
+            .and_then(|a| a.clustering())
+            .map_err(graph_error)?;
+        Ok(clustering
+            .iter()
+            .map(|c| lab.vertices(py, c.iter().copied()))
+            .collect())
+    })
+}
+
+/// Communities of an undirected graph by the Leiden method, as lists of vertices.
+///
+/// ``quality`` is the function to maximize: ``"modularity"``, where a larger ``resolution``
+/// gives smaller communities, or ``"cpm"`` (Constant Potts Model), where ``resolution`` is the
+/// density a community has to exceed. Iterations stop after ``max_iterations``, or when one
+/// improves the quality by at most the relative ``tolerance``. Edge weights must be finite and
+/// non-negative. ``seed`` makes the result reproducible.
+#[pyfunction]
+#[pyo3(signature = (graph, resolution=1.0, quality="modularity", max_iterations=100, tolerance=1e-3, seed=None))]
+fn leiden_clustering(
+    py: Python<'_>,
+    graph: &Bound<'_, PyAny>,
+    resolution: f64,
+    quality: &str,
+    max_iterations: usize,
+    tolerance: f64,
+    seed: Option<u64>,
+) -> PyResult<Vec<Vec<Py<PyAny>>>> {
+    let quality = match quality {
+        "modularity" => Quality::Modularity,
+        "cpm" => Quality::Cpm,
+        other => {
+            return Err(GraphError::new_err(format!(
+                "unknown quality {other:?}; expected \"modularity\" or \"cpm\""
+            )));
+        }
+    };
+    dispatch_undirected!(graph, |g, lab| {
+        let clustering = LeidenClustering::new(g, resolution, quality, rng(seed))
+            .and_then(|a| a.with_max_iterations(max_iterations))
+            .and_then(|a| a.with_tolerance(tolerance))
+            .and_then(|a| a.clustering())
+            .map_err(graph_error)?;
+        Ok(clustering
+            .iter()
+            .map(|c| lab.vertices(py, c.iter().copied()))
+            .collect())
+    })
+}
+
 /// Overlapping communities by friendship group inference (Rees and Gallagher), as lists of
 /// vertices.
 ///
@@ -140,6 +205,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(girvan_newman_clustering, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_modularity_clustering, m)?)?;
     m.add_function(wrap_pyfunction!(overlapping_clustering, m)?)?;
+    m.add_function(wrap_pyfunction!(louvain_clustering, m)?)?;
+    m.add_function(wrap_pyfunction!(leiden_clustering, m)?)?;
     m.add_function(wrap_pyfunction!(modularity, m)?)?;
     Ok(())
 }

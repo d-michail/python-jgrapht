@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "_jgrapht_rs"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "indexmap",
  "jgrapht",
@@ -111,9 +111,9 @@ dependencies = [
 
 [[package]]
 name = "jgrapht"
-version = "1.0.2"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "820ce749c9042517e0cde47c2c8e855672f261b60ef344db66b26cc4fc0b13ff"
+checksum = "46ce0ad697e4e99bf3292d071cefadd0ac83501b0e07eef10b7cd4597d668c10"
 dependencies = [
  "dashu-float",
  "dashu-int",
@@ -125,9 +125,9 @@ dependencies = [
 
 [[package]]
 name = "jgrapht-io"
-version = "1.0.2"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6b635e2cc75ded1bcc8a30214b98dd17b79f7a23db12b5350f4c3e3d87fcd77"
+checksum = "b2a710084bf9ebf505b8a318d47b330b374b8f57ef87ba17602d831b49c3b140"
 dependencies = [
  "indexmap",
  "jgrapht",

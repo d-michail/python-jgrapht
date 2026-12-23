@@ -2,8 +2,8 @@
 Community detection
 ===================
 
-Split a social network into communities with label propagation, greedy modularity and
-overlapping clustering.
+Split a social network into communities with label propagation, greedy modularity, Louvain,
+Leiden and overlapping clustering.
 """
 
 import matplotlib.pyplot as plt
@@ -33,6 +33,15 @@ plt.show()
 # Another method, greedy modularity maximization, usually finds communities of a better quality.
 
 print([sorted(c) for c in jg.greedy_modularity_clustering(g)][:2])
+
+# %%
+# The Louvain and Leiden methods also maximize modularity and scale to large graphs. Leiden refines
+# the communities on the way, to keep them connected. A larger resolution gives smaller ones.
+
+for name, method in [("Louvain", jg.louvain_clustering), ("Leiden", jg.leiden_clustering)]:
+    clusters = method(g, seed=5)
+    print(name, len(clusters), "communities, modularity", round(jg.modularity(g, clusters), 3))
+print(len(jg.leiden_clustering(g, resolution=2.0, seed=5)), "communities at resolution 2")
 
 # %%
 # Communities can also overlap. Overlapping clustering merges the friendship groups found around

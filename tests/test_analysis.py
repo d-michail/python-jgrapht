@@ -62,6 +62,51 @@ def test_label_propagation(sparse):
     assert len(jg.label_propagation_clustering(isolated, seed=0)) == 3
 
 
+@both
+@pytest.mark.parametrize("method", [jg.louvain_clustering, jg.leiden_clustering])
+def test_louvain_and_leiden_find_the_cliques(method, sparse):
+    g = build(8, TWO_CLIQUES, sparse=sparse)
+    assert as_sets(method(g, seed=1)) == [frozenset(c) for c in CLIQUES]
+    assert len(method(g, resolution=100.0, seed=1)) == 8
+    assert len(method(build(3, [], sparse=sparse))) == 3
+    assert method(build(0, [], sparse=sparse)) == []
+    for bad in (0.0, -1.0, math.inf, math.nan):
+        with pytest.raises(jg.GraphError):
+            method(g, resolution=bad)
+    with pytest.raises(jg.GraphError):
+        method(build(2, [(0, 1)], directed=True, sparse=sparse))
+    with pytest.raises(jg.GraphError):
+        method(build(2, [(0, 1)], [-1.0], sparse=sparse))
+
+
+@both
+@pytest.mark.parametrize("method", [jg.louvain_clustering, jg.leiden_clustering])
+def test_louvain_and_leiden_use_the_weights(method, sparse):
+    # a 4-cycle: the heavy edges decide which pairs belong together
+    cycle = [(0, 1), (1, 2), (2, 3), (3, 0)]
+    g = build(4, cycle, [10.0, 1.0, 10.0, 1.0], sparse=sparse)
+    assert as_sets(method(g, seed=0)) == [{0, 1}, {2, 3}]
+    g = build(4, cycle, [1.0, 10.0, 1.0, 10.0], sparse=sparse)
+    assert as_sets(method(g, seed=0)) == [{0, 3}, {1, 2}]
+
+
+@both
+def test_leiden_options(sparse):
+    g = build(8, TWO_CLIQUES, sparse=sparse)
+    cpm = jg.leiden_clustering(g, resolution=0.5, quality="cpm", seed=1)
+    assert as_sets(cpm) == [frozenset(c) for c in CLIQUES]
+    once = jg.leiden_clustering(g, max_iterations=1, tolerance=0.0, seed=1)
+    assert sorted(v for c in once for v in c) == list(range(8))
+    for options in (
+        {"quality": "other"},
+        {"max_iterations": 0},
+        {"tolerance": -1.0},
+        {"tolerance": math.nan},
+    ):
+        with pytest.raises(jg.GraphError):
+            jg.leiden_clustering(g, **options)
+
+
 # ------------------------------------------------------------ link prediction, SimRank
 
 
