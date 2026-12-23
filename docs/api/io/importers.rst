@@ -70,6 +70,10 @@ Options
      - DIMACS: weight of edges without one (default ``1.0``).
    * - ``edge_weight_attribute``
      - GraphML: name of the attribute holding the weight.
+   * - ``string_syntax``
+     - GML: ``java`` (default) decodes backslash escapes such as ``\n``, as JGraphT does;
+       ``entities`` decodes entities such as ``&quot;`` and ``&eacute;`` and keeps backslashes, as
+       the GML specification says.
    * - ``vertices_name``, ``edges_name``
      - JSON: the members holding the vertex and edge arrays.
    * - ``schema_validation``

@@ -49,9 +49,9 @@ Options
    * - Option
      - Formats
    * - ``vertex_id``
-     - csv, dimacs, dot, gexf, graphml, json, lemon, matrix, visio
+     - csv, dimacs, dot, gexf, gml (integers), graphml, json, lemon, matrix, visio
    * - ``edge_id``
-     - gexf, gml, graphml, json
+     - gexf, gml (integers), graphml, json
    * - ``vertex_attributes``, ``edge_attributes``
      - dot, gexf, gml, graphml, json
    * - ``graph_attributes``
@@ -71,7 +71,9 @@ Options
    * - ``graph_attribute_types``
      - graphml
    * - ``vertex_label_attribute``, ``edge_label_attribute``, ``edge_weight_attribute``
-     - graphml: names of the attributes used for labels and weights
+     - graphml: names of the attributes used for labels and weights. By default ``label`` is
+       written as ``VertexLabel`` or ``EdgeLabel``, and the weight as ``weight``, replacing an edge
+       attribute of that name
    * - ``vertex_graphics``
      - gml: a dict or function giving the attributes written in each vertex's ``graphics`` block
        (``x``, ``y``, ``w``, ``h``, ``fill``, ...)
@@ -86,7 +88,7 @@ Options
    * - ``edge_types``, ``meta``, ``creator``, ``keywords``, ``description``
      - gexf
    * - ``escape_strings``
-     - gml, lemon
+     - gml: also escape newlines and tabs (quotes and backslashes always are); lemon
    * - ``vertices_name``, ``edges_name``
      - json
 

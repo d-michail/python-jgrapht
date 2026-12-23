@@ -1,5 +1,7 @@
 import io
 
+import re
+
 import pytest
 
 import jgrapht as jg
@@ -363,7 +365,6 @@ UNSUPPORTED = [
     ("dimacs", "edge_id"),
     ("dot", "edge_id"),
     ("gexf", "graph_attributes"),
-    ("gml", "vertex_id"),
     ("gml", "graph_attributes"),
     ("graph6", "vertex_id"),
     ("graph6", "vertex_attributes"),
@@ -390,7 +391,7 @@ def test_supported_common_options_are_accepted():
         "dimacs": ["vertex_id"],
         "dot": ["vertex_id", "vertex_attributes", "edge_attributes", "graph_attributes"],
         "gexf": ["vertex_id", "edge_id", "vertex_attributes", "edge_attributes"],
-        "gml": ["edge_id", "vertex_attributes", "edge_attributes"],
+        "gml": ["vertex_id", "edge_id", "vertex_attributes", "edge_attributes"],
         "graphml": list(kw),
         "json": ["vertex_id", "edge_id", "vertex_attributes", "edge_attributes"],
         "lemon": ["vertex_id"],
@@ -425,7 +426,7 @@ def test_gml_escape_strings_and_labels():
     escaped = jg.graph_to_string(g, "gml", vertex_labels=True, vertex_attributes=attrs, escape_strings=True)
     assert 'label "x \\"y\\"\\n"' in escaped
     plain = jg.graph_to_string(g, "gml", vertex_labels=True, vertex_attributes=attrs)
-    assert 'label "x "y"\n"' in plain  # unescaped: quote and newline written as they are
+    assert 'label "x \\"y\\"\n"' in plain  # quotes and backslashes are always escaped, newlines are not
     # attributes that are given are written as custom attributes even without vertex_labels
     assert 'label "x' in jg.graph_to_string(g, "gml", vertex_attributes=attrs)
     labelled = jg.graph_to_string(g, "gml", edge_labels=True, edge_attributes={"e": {"label": "E1"}})
@@ -717,3 +718,180 @@ def test_digraph6_header():
     for doc in (text, ">>digraph6<<" + text):
         h = jg.parse_graph(doc, "graph6")
         assert h.directed and h.edge_count() == 6
+
+
+AWKWARD = ['a"b', "end\\", 'a\\"b', "C:\\new", "line\nbreak", "é → 日本", "<&> &quot;", " spaces ", "node", ""]
+
+
+@pytest.mark.parametrize("fmt", ["dot", "gexf", "gml", "graphml", "json"])
+@pytest.mark.parametrize("value", AWKWARD)
+def test_attribute_text_survives_a_round_trip(fmt, value):
+    g = jg.Graph(directed=True)
+    for v in (7, 3):
+        g.add_vertex(v)
+    g.add_edge(7, 3)
+    g.vertex_attrs[7]["note"] = value
+    g.edge_attrs[0]["note"] = value
+    text = jg.graph_to_string(g, fmt, vertex_id=str)
+    h = jg.parse_graph(text, fmt, vertex_factory=int)
+    assert h.directed == (fmt != "json")  # JSON does not declare the direction
+    assert list(h.vertices()) == [7, 3]
+    assert h.vertex_attrs[7]["note"] == value
+    assert h.edge_attrs[0]["note"] == value
+
+
+def test_gml_vertex_id():
+    g = jg.Graph(directed=True)
+    for v in (42, -7):
+        g.add_vertex(v)
+    g.add_edge(42, -7)
+    h = jg.parse_graph(jg.graph_to_string(g, "gml", vertex_id=str), "gml")
+    assert list(h.vertices()) == [42, -7]
+    assert h.edge_source(0) == 42 and h.edge_target(0) == -7
+    # without the option the vertices are numbered
+    assert list(jg.parse_graph(jg.graph_to_string(g, "gml"), "gml").vertices()) == [1, 2]
+    with pytest.raises(jg.GraphError):  # GML identifiers are integers
+        jg.graph_to_string(g, "gml", vertex_id=lambda v: f"v{v}")
+    with pytest.raises(jg.GraphError, match="more than one vertex"):
+        jg.graph_to_string(g, "gml", vertex_id=lambda v: "1")
+
+
+def test_gml_string_syntax():
+    text = 'graph [ node [ id 1 label "&quot;caf&eacute;&quot; C:\\new" ] ]'
+    assert jg.parse_graph(text, "gml").vertex_attrs[1]["label"] == "&quot;caf&eacute;&quot; C:\new"
+    assert jg.parse_graph(text, "gml", string_syntax="java").vertex_attrs[1]["label"].endswith("C:\new")
+    entities = jg.parse_graph(text, "gml", string_syntax="entities")
+    assert entities.vertex_attrs[1]["label"] == '"café" C:\\new'
+    with pytest.raises(jg.GraphError, match="string_syntax"):
+        jg.parse_graph(text, "gml", string_syntax="xml")
+    with pytest.raises(jg.GraphError, match="string_syntax"):
+        jg.parse_graph("graph { a }", "dot", string_syntax="entities")
+
+
+def test_gml_direction_with_a_backslash_before_the_closing_quote():
+    text = 'graph [ label "end\\" directed 1 node [ id 1 label "x" ] ]'
+    assert jg.parse_graph(text, "gml", string_syntax="entities").directed
+
+
+def test_dot_identifiers_that_are_keywords():
+    g = jg.Graph(directed=True)
+    for v in ("node", "Edge", "strict"):
+        g.add_vertex(v)
+    g.add_edge("node", "Edge")
+    g.vertex_attrs["node"]["label"] = "x"
+    h = jg.parse_graph(jg.graph_to_string(g, "dot", vertex_id=str), "dot")
+    assert list(h.vertices()) == ["node", "Edge", "strict"]
+    assert h.vertex_attrs["node"]["label"] == "x"
+    assert "label" not in h.vertex_attrs["Edge"]
+
+
+@pytest.mark.parametrize("fmt,text", [
+    ("gml", "graph [ " + "a [ " * 100_000),
+    ("json", '{"x": ' + "[" * 100_000),
+    ("dot", "graph { " + "subgraph { " * 100_000),
+])
+def test_deeply_nested_documents_are_errors(fmt, text):
+    with pytest.raises(jg.GraphError, match="nested"):
+        jg.parse_graph(text, fmt)
+
+
+@pytest.mark.parametrize("fmt,text,position", [
+    ("gml", "graph [\n  node [ id x ] ]", "line 2"),
+    ("json", '{\n"nodes": [}', "line 2"),
+    ("dot", "digraph {\n a -> }", "line 2"),
+])
+def test_syntax_errors_say_where_they_are(fmt, text, position):
+    with pytest.raises(jg.GraphError, match=position):
+        jg.parse_graph(text, fmt)
+
+
+def labelled_and_weighted():
+    g = jg.Graph(directed=True, weighted=True)
+    g.add_vertex("a")
+    g.add_vertex("b")
+    g.add_edge("a", "b", weight=2.5)
+    g.graph_attrs.update(label="G", weight=1)
+    g.vertex_attrs["a"].update(label="A", weight=9)
+    g.edge_attrs[0].update(label="E", weight=7)
+    return g
+
+
+def test_graphml_keeps_attributes_named_label_and_weight():
+    text = jg.graph_to_string(labelled_and_weighted(), "graphml", vertex_id=str)
+    h = jg.parse_graph(text, "graphml")
+    assert h.graph_attrs == {"label": "G", "weight": 1}
+    assert h.vertex_attrs["a"] == {"ID": "a", "label": "A", "weight": 9}
+    assert h.vertex_attrs["b"] == {"ID": "b"}
+    assert h.edge_attrs[0] == {"label": "E", "weight": 7}
+
+
+def test_graphml_labels_are_the_label_attributes():
+    g = labelled_and_weighted()
+    text = jg.graph_to_string(g, "graphml", vertex_id=str, vertex_labels=True, edge_labels=True)
+    h = jg.parse_graph(text, "graphml")
+    assert h.vertex_attrs["a"] == {"ID": "a", "VertexLabel": "A", "label": "A", "weight": 9}
+    assert h.vertex_attrs["b"] == {"ID": "b", "VertexLabel": "b"}  # the identifier, without a label
+    assert h.edge_attrs[0] == {"EdgeLabel": "E", "label": "E", "weight": 7}
+    # with a name, the attribute of that name is the label
+    named = jg.graph_to_string(g, "graphml", vertex_labels=True, vertex_label_attribute="label")
+    h = jg.parse_graph(named, "graphml", weighted=True)
+    assert h.vertex_attrs["1"]["label"] == "A" and h.vertex_attrs["2"]["label"] == "2"
+    assert "VertexLabel" not in named
+
+
+def test_graphml_edge_weights_replace_an_edge_attribute_named_weight():
+    g = labelled_and_weighted()
+    text = jg.graph_to_string(g, "graphml", vertex_id=str, edge_weights=True)
+    assert text.count('for="edge" attr.name="weight" attr.type="double"') == 1
+    h = jg.parse_graph(text, "graphml", weighted=True)
+    assert h.edge_weight(0) == 2.5 and h.edge_attrs[0] == {"label": "E"}
+    assert h.vertex_attrs["a"]["weight"] == 9 and h.graph_attrs["weight"] == 1
+    # under another name both are kept
+    text = jg.graph_to_string(g, "graphml", vertex_id=str, edge_weights=True, edge_weight_attribute="cost")
+    h = jg.parse_graph(text, "graphml", weighted=True, edge_weight_attribute="cost")
+    assert h.edge_weight(0) == 2.5 and h.edge_attrs[0]["weight"] == 7
+    weights = [1.0, 2.0, 0.1, float("inf"), float("-inf"), 1e300]
+    for shared in (False, True):  # whether a vertex attribute also has the name
+        p = jg.as_weighted(jg.path_graph(len(weights) + 1), 1.0)
+        for e, w in enumerate(weights):
+            p.set_edge_weight(e, w)
+        if shared:
+            p.vertex_attrs[0]["weight"] = "heavy"
+        text = jg.graph_to_string(p, "graphml", edge_weights=True)
+        assert ">2.0</data>" in text and ">-Infinity</data>" in text and ">1.0</data>" not in text
+        h = jg.parse_graph(text, "graphml", weighted=True)
+        assert [h.edge_weight(e) for e in h.edges()] == weights
+        assert h.vertex_attrs["1"].get("weight") == ("heavy" if shared else None)
+    # a weight of 1 is the default and is not written
+    unit = jg.graph_to_string(jg.path_graph(2), "graphml", edge_weights=True)
+    assert "<default>1.0</default>" in unit and "<data" not in unit
+
+
+@pytest.mark.parametrize("options", [
+    {"edge_weights": True, "edge_attribute_types": {"weight": "int"}},
+    {"vertex_labels": True, "vertex_label_attribute": "name", "vertex_attribute_types": {"name": "int"}},
+    {"edge_labels": True, "edge_label_attribute": "tag", "edge_attribute_types": {"tag": "int"}},
+])
+def test_graphml_label_and_weight_names_cannot_be_declared(options):
+    with pytest.raises(jg.GraphError, match="cannot be declared"):
+        jg.graph_to_string(labelled_and_weighted(), "graphml", **options)
+
+
+def test_graphml_attributes_that_share_a_name():
+    g = labelled_and_weighted()
+    g.graph_attrs["note"] = "x"
+    g.vertex_attrs["a"]["note"] = 5
+    g.edge_attrs[0]["note"] = True
+    h = jg.parse_graph(jg.graph_to_string(g, "graphml", vertex_id=str), "graphml")
+    assert (h.graph_attrs["note"], h.vertex_attrs["a"]["note"], h.edge_attrs[0]["note"]) == ("x", 5, True)
+
+
+@pytest.mark.parametrize("fmt", ["graphml", "gexf"])
+def test_attribute_declarations_follow_the_order_of_the_graph(fmt):
+    g = jg.path_graph(21)
+    names = [f"n{v}" for v in g.vertices()]
+    for v, e in zip(range(20), g.edges()):
+        g.vertex_attrs[v][names[v]] = g.edge_attrs[e][names[v]] = 1
+    text = jg.graph_to_string(g, fmt)
+    declared = re.findall(r'(?:attr\.name|title)="(n\d+)"', text)
+    assert declared == names[:20] * 2

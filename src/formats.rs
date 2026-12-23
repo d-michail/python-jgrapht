@@ -30,7 +30,7 @@ use jgrapht_io::gexf::{
     GexfAttributeCategory, GexfAttributeType, GexfEventDrivenImporter, GexfExporter, GexfImporter,
     GexfParameter,
 };
-use jgrapht_io::gml::{GmlExporter, GmlImporter, GmlParameter};
+use jgrapht_io::gml::{GmlExporter, GmlImporter, GmlParameter, GmlStringSyntax};
 use jgrapht_io::graph6::{Graph6EventDrivenImporter, Graph6Exporter, Graph6Format, Graph6Importer};
 use jgrapht_io::graphml::{
     AttributeCategory, GraphMlEventDrivenImporter, GraphMlExporter, GraphMlImporter,
@@ -335,6 +335,7 @@ struct ImportOpts {
     schema_validation: Option<bool>,
     vertices_name: Option<String>,
     edges_name: Option<String>,
+    gml_syntax: GmlStringSyntax,
 }
 
 impl ImportOpts {
@@ -350,6 +351,7 @@ impl ImportOpts {
             schema_validation: None,
             vertices_name: None,
             edges_name: None,
+            gml_syntax: GmlStringSyntax::default(),
         };
         match fmt {
             Fmt::Csv => {
@@ -375,6 +377,12 @@ impl ImportOpts {
                     .take("schema_validation")
                     .map(|v| v.extract())
                     .transpose()?;
+            }
+            Fmt::Gml => {
+                opts.gml_syntax = match o.choice("string_syntax", &["java", "entities"], "java")? {
+                    "entities" => GmlStringSyntax::Entities,
+                    _ => GmlStringSyntax::JavaEscapes,
+                };
             }
             Fmt::Json => {
                 opts.vertices_name = o.string("vertices_name")?;
@@ -487,6 +495,7 @@ where
         }
         Fmt::Gml => {
             let mut imp = GmlImporter::<usize, DefaultEdge>::new();
+            imp.set_string_syntax(o.gml_syntax);
             let n = names.clone();
             imp.set_vertex_factory(move |id| n.borrow_mut().id(Key::Int(id)));
             collect_attributes!(imp, col, vertex);
@@ -753,7 +762,7 @@ fn import_graph_impl(
     }
     let directed = match directed {
         Some(d) => d.extract::<bool>()?,
-        None => sniff::directed(fmt, &String::from_utf8_lossy(&input)),
+        None => sniff::directed(fmt, params.gml_syntax, &String::from_utf8_lossy(&input)),
     };
 
     let imported = py.detach(|| run_import(fmt, &params, &input, directed))?;
@@ -920,6 +929,8 @@ fn import_graph_impl(
 /// Format specific options: ``variant`` (``"edge_list"``, ``"adjacency_list"`` or ``"matrix"``),
 /// ``delimiter``, ``matrix_node_id`` and ``matrix_zero_when_no_edge`` for ``csv``;
 /// ``default_weight`` for ``dimacs``; ``edge_weight_attribute`` for ``graphml``;
+/// ``string_syntax`` for ``gml``: ``"java"`` (default) decodes backslash escapes as JGraphT does,
+/// ``"entities"`` decodes entities such as ``&quot;`` as the GML specification does;
 /// ``vertices_name`` and ``edges_name`` for ``json``; ``schema_validation`` (default ``True``) for
 /// ``graphml`` and ``gexf``, which the Rust parser accepts but does not act on yet. Unknown options
 /// raise :class:`GraphError`.
@@ -999,25 +1010,18 @@ fn common_options(fmt: Fmt) -> &'static [&'static str] {
             "graph_attributes",
             "graph_id",
         ],
-        Fmt::Gexf => &[
+        Fmt::Gexf | Fmt::Gml | Fmt::Json => &[
             "vertex_id",
             "edge_id",
             "vertex_attributes",
             "edge_attributes",
         ],
-        Fmt::Gml => &["edge_id", "vertex_attributes", "edge_attributes"],
         Fmt::GraphMl => &[
             "vertex_id",
             "edge_id",
             "vertex_attributes",
             "edge_attributes",
             "graph_attributes",
-        ],
-        Fmt::Json => &[
-            "vertex_id",
-            "edge_id",
-            "vertex_attributes",
-            "edge_attributes",
         ],
         Fmt::Graph6 | Fmt::Tsplib => &[],
     }
@@ -1130,23 +1134,58 @@ where
 }
 
 impl Common {
-    /// Adds each edge's weight to its attributes under the name ``weight``.
-    fn add_weights<G: jgrapht::Graph>(&mut self, g: &G)
-    where
+    /// Adds each edge's weight to its attributes as `name`.
+    fn add_weights<G: jgrapht::Graph>(
+        &mut self,
+        g: &G,
+        name: &str,
+        attribute: impl Fn(f64) -> Attribute,
+    ) where
         G::Edge: EdgeId,
     {
-        let mut attrs = self
-            .edge_attrs
-            .take()
-            .map(|m| (*m).clone())
-            .unwrap_or_default();
+        let attrs = Rc::make_mut(self.edge_attrs.get_or_insert_default());
         for e in g.edges_cloned() {
             attrs
                 .entry(e.eid())
                 .or_default()
-                .insert("weight".to_owned(), Attribute::from(g.weight_of(&e)));
+                .insert(name.to_owned(), attribute(g.weight_of(&e)));
         }
-        self.edge_attrs = Some(Rc::new(attrs));
+    }
+
+    /// Adds a label to the attributes of each vertex: its attribute `name` or, without a name,
+    /// `default_name` or ``label``; its identifier if it has none.
+    fn add_vertex_labels<G>(&mut self, g: &G, name: Option<&str>, default_name: &str)
+    where
+        G: jgrapht::Graph<Vertex = usize>,
+    {
+        let attrs = Rc::make_mut(self.vertex_attrs.get_or_insert_default());
+        for (i, v) in g.vertices_cloned().enumerate() {
+            let attrs = attrs.entry(v).or_default();
+            let label = label_of(attrs, name, default_name).unwrap_or_else(|| {
+                let id = self.vertex_ids.as_ref().and_then(|ids| ids.get(&v));
+                id.cloned().unwrap_or_else(|| (i + 1).to_string())
+            });
+            attrs.insert(
+                name.unwrap_or(default_name).to_owned(),
+                Attribute::from(label),
+            );
+        }
+    }
+
+    /// Like `add_vertex_labels` for the edges; an edge without a label gets an empty one.
+    fn add_edge_labels<G: jgrapht::Graph>(&mut self, g: &G, name: Option<&str>, default_name: &str)
+    where
+        G::Edge: EdgeId,
+    {
+        let attrs = Rc::make_mut(self.edge_attrs.get_or_insert_default());
+        for e in g.edges_cloned() {
+            let attrs = attrs.entry(e.eid()).or_default();
+            let label = label_of(attrs, name, default_name).unwrap_or_default();
+            attrs.insert(
+                name.unwrap_or(default_name).to_owned(),
+                Attribute::from(label),
+            );
+        }
     }
 
     fn vertex_id_fn(&self) -> Option<impl FnMut(&usize) -> String + 'static + use<>> {
@@ -1219,12 +1258,42 @@ impl Common {
     }
 
     fn vertex_types(&self) -> IndexMap<String, AttributeType> {
-        Self::types(self.vertex_attrs.iter().flat_map(|m| m.values()))
+        Self::types(self.vertex_attrs.iter().flat_map(|m| in_order(m)))
     }
 
     fn edge_types(&self) -> IndexMap<String, AttributeType> {
-        Self::types(self.edge_attrs.iter().flat_map(|m| m.values()))
+        Self::types(self.edge_attrs.iter().flat_map(|m| in_order(m)))
     }
+}
+
+/// `value` as an XML Schema double, as the GraphML exporter writes edge weights.
+fn xml_double(value: f64) -> String {
+    if value.is_infinite() {
+        let sign = if value < 0.0 { "-" } else { "" };
+        return format!("{sign}Infinity");
+    }
+    let text = value.to_string();
+    if value.is_finite() && value.fract() == 0.0 {
+        text + ".0"
+    } else {
+        text
+    }
+}
+
+/// The values of `map` in the order of their keys, so that the output does not vary between runs.
+fn in_order<K: Ord, T>(map: &HashMap<K, T>) -> impl Iterator<Item = &T> {
+    let mut entries: Vec<_> = map.iter().collect();
+    entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    entries.into_iter().map(|(_, value)| value)
+}
+
+/// The label among `attrs`: the attribute `name` or, without a name, `default_name` or ``label``.
+fn label_of(attrs: &AttributeMap, name: Option<&str>, default_name: &str) -> Option<String> {
+    let found = match name {
+        Some(name) => attrs.get(name),
+        None => attrs.get(default_name).or_else(|| attrs.get("label")),
+    };
+    found.map(|a| a.value().to_owned())
 }
 
 fn gexf_type(t: AttributeType) -> GexfAttributeType {
@@ -1440,7 +1509,7 @@ where
         }
         Fmt::Dot => {
             if o.flag("edge_weights", false)? {
-                c.add_weights(g);
+                c.add_weights(g, "weight", Attribute::from);
             }
             let mut ex = match c.vertex_id_fn() {
                 Some(f) => DotExporter::<usize, G::Edge>::with_vertex_id_provider(f),
@@ -1526,7 +1595,10 @@ where
             ex.export_graph(g, &mut out).map_err(export_error)?;
         }
         Fmt::Gml => {
-            let mut ex = GmlExporter::<usize, G::Edge>::new();
+            let mut ex = match c.vertex_id_fn() {
+                Some(f) => GmlExporter::<usize, G::Edge>::with_vertex_id_provider(f),
+                None => GmlExporter::<usize, G::Edge>::new(),
+            };
             if let Some(spec) = o.take("vertex_graphics") {
                 let mut graphics = HashMap::new();
                 for v in g.vertices_cloned() {
@@ -1596,9 +1668,86 @@ where
                 Some(f) => GraphMlExporter::<usize, G::Edge>::with_vertex_id_provider(f),
                 None => GraphMlExporter::<usize, G::Edge>::new(),
             };
-            ex.set_export_edge_weights(o.flag("edge_weights", false)?);
-            ex.set_export_vertex_labels(o.flag("vertex_labels", false)?);
-            ex.set_export_edge_labels(o.flag("edge_labels", false)?);
+            // The exporter reserves the names of its labels and weights for the graph, the vertices
+            // and the edges together, even when it writes none. So they start as a name that no XML
+            // file can hold, and a label or weight whose name another component also uses is
+            // written as an ordinary attribute.
+            const UNUSED: &str = "\0";
+            ex.set_vertex_label_attribute_name(UNUSED)
+                .map_err(export_error)?;
+            ex.set_edge_label_attribute_name(UNUSED)
+                .map_err(export_error)?;
+            ex.set_edge_weight_attribute_name(UNUSED)
+                .map_err(export_error)?;
+
+            let vertex_labels = o.flag("vertex_labels", false)?;
+            let edge_labels = o.flag("edge_labels", false)?;
+            let edge_weights = o.flag("edge_weights", false)?;
+            let vertex_label = o.string("vertex_label_attribute")?;
+            let edge_label = o.string("edge_label_attribute")?;
+            let weight = o.string("edge_weight_attribute")?;
+            let declared_nodes = declared_types(o, "vertex_attribute_types")?;
+            let declared_edges = declared_types(o, "edge_attribute_types")?;
+            let declared_graph = declared_types(o, "graph_attribute_types")?;
+
+            // the attribute an option adds, if it is on
+            type Special = (String, AttributeType, Option<String>);
+            let special =
+                |used: bool, name: &str, chosen: bool, declared: &Declared, kind, default| {
+                    if (used || chosen) && declared.contains_key(name) {
+                        return Err(GraphError::new_err(format!(
+                            "the attribute {name:?} holds labels or weights and cannot be declared"
+                        )));
+                    }
+                    Ok(used.then(|| (name.to_owned(), kind, default)))
+                };
+            let special_nodes: Vec<Special> = special(
+                vertex_labels,
+                vertex_label.as_deref().unwrap_or("VertexLabel"),
+                vertex_label.is_some(),
+                &declared_nodes,
+                AttributeType::String,
+                None,
+            )?
+            .into_iter()
+            .collect();
+            let label = special(
+                edge_labels,
+                edge_label.as_deref().unwrap_or("EdgeLabel"),
+                edge_label.is_some(),
+                &declared_edges,
+                AttributeType::String,
+                None,
+            )?;
+            let cost = special(
+                edge_weights,
+                weight.as_deref().unwrap_or("weight"),
+                weight.is_some(),
+                &declared_edges,
+                AttributeType::Double,
+                Some("1.0".to_owned()),
+            )?;
+            if let (Some(label), Some(cost)) = (&label, &cost)
+                && label.0 == cost.0
+            {
+                return Err(GraphError::new_err(
+                    "edge_label_attribute and edge_weight_attribute must be different",
+                ));
+            }
+            let special_edges: Vec<Special> = label.into_iter().chain(cost).collect();
+            if vertex_labels {
+                c.add_vertex_labels(g, vertex_label.as_deref(), "VertexLabel");
+            }
+            if edge_labels {
+                c.add_edge_labels(g, edge_label.as_deref(), "EdgeLabel");
+            }
+            if edge_weights {
+                let name = weight.as_deref().unwrap_or("weight");
+                c.add_weights(g, name, |w| {
+                    Attribute::new(xml_double(w), AttributeType::Double)
+                });
+            }
+
             if let Some(f) = c.edge_id_fn::<G::Edge>() {
                 ex.set_edge_id_provider(f);
             }
@@ -1611,43 +1760,59 @@ where
             if let Some(f) = c.edge_attr_fn::<G::Edge>() {
                 ex.set_edge_attribute_provider(f);
             }
-            let vertex_label = o.string("vertex_label_attribute")?;
-            let edge_label = o.string("edge_label_attribute")?;
-            let weight = o.string("edge_weight_attribute")?;
-            if let Some(n) = &vertex_label {
-                ex.set_vertex_label_attribute_name(n.clone())
-                    .map_err(export_error)?;
-            }
-            if let Some(n) = &edge_label {
-                ex.set_edge_label_attribute_name(n.clone())
-                    .map_err(export_error)?;
-            }
-            if let Some(n) = &weight {
-                ex.set_edge_weight_attribute_name(n.clone())
-                    .map_err(export_error)?;
-            }
-            let reserved: Vec<String> = vec![
-                vertex_label.unwrap_or_else(|| "label".into()),
-                edge_label.unwrap_or_else(|| "label".into()),
-                weight.unwrap_or_else(|| "weight".into()),
-            ];
-            let declared_nodes = declared_types(o, "vertex_attribute_types")?;
-            let declared_edges = declared_types(o, "edge_attribute_types")?;
-            let declared_graph = declared_types(o, "graph_attribute_types")?;
             let graph_types = Common::types(c.graph_attrs.iter());
-            for (category, inferred, declared) in [
-                (AttributeCategory::Node, c.vertex_types(), declared_nodes),
-                (AttributeCategory::Edge, c.edge_types(), declared_edges),
-                (AttributeCategory::Graph, graph_types, declared_graph),
-            ] {
-                let skip: &[String] = if category == AttributeCategory::Graph {
-                    &[]
+            let (node_types, edge_types) = (c.vertex_types(), c.edge_types());
+            let on_graph = |n: &str| graph_types.contains_key(n) || declared_graph.contains_key(n);
+            let on_nodes = |n: &str| node_types.contains_key(n) || declared_nodes.contains_key(n);
+            let on_edges = |n: &str| edge_types.contains_key(n) || declared_edges.contains_key(n);
+            let skip_nodes: Vec<String> = special_nodes.iter().map(|a| a.0.clone()).collect();
+            let skip_edges: Vec<String> = special_edges.iter().map(|a| a.0.clone()).collect();
+            // what is left of these is written as ordinary attributes
+            let mut special_nodes = special_nodes;
+            if let Some((name, ..)) = special_nodes.pop_if(|a| !on_graph(&a.0) && !on_edges(&a.0)) {
+                ex.set_vertex_label_attribute_name(name)
+                    .map_err(export_error)?;
+                ex.set_export_vertex_labels(true);
+            }
+            let mut ordinary = Vec::new();
+            for (name, kind, default) in special_edges {
+                if on_graph(&name) || on_nodes(&name) {
+                    ordinary.push((name, kind, default));
+                } else if kind == AttributeType::Double {
+                    ex.set_edge_weight_attribute_name(name)
+                        .map_err(export_error)?;
+                    ex.set_export_edge_weights(true);
                 } else {
-                    &reserved
-                };
-                for (name, t, default) in
-                    merge_types(inferred, skip, declared, parse_attribute_type, |t| t)?
-                {
+                    ex.set_edge_label_attribute_name(name)
+                        .map_err(export_error)?;
+                    ex.set_export_edge_labels(true);
+                }
+            }
+            for (category, special, skip, inferred, declared) in [
+                (
+                    AttributeCategory::Node,
+                    special_nodes,
+                    skip_nodes,
+                    node_types,
+                    declared_nodes,
+                ),
+                (
+                    AttributeCategory::Edge,
+                    ordinary,
+                    skip_edges,
+                    edge_types,
+                    declared_edges,
+                ),
+                (
+                    AttributeCategory::Graph,
+                    Vec::new(),
+                    Vec::new(),
+                    graph_types,
+                    declared_graph,
+                ),
+            ] {
+                let others = merge_types(inferred, &skip, declared, parse_attribute_type, |t| t)?;
+                for (name, t, default) in special.into_iter().chain(others) {
                     ex.register_attribute(name, category, t, default)
                         .map_err(export_error)?;
                 }
@@ -1656,7 +1821,7 @@ where
         }
         Fmt::Json => {
             if o.flag("edge_weights", false)? {
-                c.add_weights(g);
+                c.add_weights(g, "weight", Attribute::from);
             }
             let mut ex = match c.vertex_id_fn() {
                 Some(f) => JsonExporter::<usize, G::Edge>::with_vertex_id_provider(f),
@@ -1763,10 +1928,11 @@ fn write_graph(
 ///
 /// ``format`` is one of :func:`export_formats`. The vertices are numbered ``1, 2, ...`` (in the
 /// order of ``graph.vertices()``) unless ``vertex_id`` is given: a function from a vertex to its
-/// identifier string, for example ``str``. Identifiers must be distinct. (The GML and graph6
-/// formats number the vertices themselves.) Further options common to several formats:
+/// identifier string, for example ``str``. Identifiers must be distinct, and integers for GML. (The
+/// graph6 format numbers the vertices itself.) Further options common to several formats:
 ///
-/// * ``edge_id`` -- a function from an edge to its identifier string (formats with edge ids).
+/// * ``edge_id`` -- a function from an edge to its identifier string (formats with edge ids; an
+///   integer for GML).
 /// * ``vertex_attributes`` / ``edge_attributes`` -- a dict from vertex (edge) to a dict from
 ///   attribute names to values, or a function returning such a dict (or ``None``). Values are
 ///   ``bool``, ``int``, ``float``, ``str`` or ``None``; any other value is written as its ``str``.
@@ -1777,7 +1943,10 @@ fn write_graph(
 /// * ``edge_weights`` -- write the edge weights (CSV, DIMACS, DOT and JSON as an edge attribute
 ///   ``weight``, GEXF, GML, GraphML, LEMON).
 /// * ``vertex_labels`` / ``edge_labels`` -- write the attribute ``"label"`` as the label of
-///   the vertices (edges) (GML, GraphML; ``edge_labels`` also GEXF).
+///   the vertices (edges) (GML, GraphML; ``edge_labels`` also GEXF). GraphML stores the labels as
+///   attributes ``VertexLabel`` and ``EdgeLabel``, unless ``vertex_label_attribute`` and
+///   ``edge_label_attribute`` name the attributes to use; a vertex without a label gets its
+///   identifier.
 ///
 /// Format specific options: ``variant`` (CSV: ``"edge_list"``, ``"adjacency_list"`` (default) or
 /// ``"matrix"``; DIMACS: ``"max_clique"`` (default), ``"coloring"`` or ``"shortest_path"``;
@@ -1785,7 +1954,8 @@ fn write_graph(
 /// ``delimiter``, ``matrix_node_id`` and ``matrix_zero_when_no_edge`` (CSV); ``variant``
 /// (graph6: ``"graph6"``, ``"sparse6"`` or ``"digraph6"``, by default digraph6 for directed
 /// graphs); ``edge_types``, ``meta``, ``creator``, ``keywords`` and ``description`` (GEXF);
-/// ``escape_strings`` (GML, LEMON); ``vertices_name`` and ``edges_name`` (JSON). Unknown options
+/// ``escape_strings`` (LEMON; for GML it also escapes newlines and tabs, while quotes and
+/// backslashes always are); ``vertices_name`` and ``edges_name`` (JSON). Unknown options
 /// raise :class:`GraphError`.
 ///
 /// Notes: the CSV ``"adjacency_list"`` variant of an undirected graph lists every edge from both
