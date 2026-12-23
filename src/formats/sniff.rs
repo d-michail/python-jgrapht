@@ -4,12 +4,14 @@
 //! be known beforehand. Each format gets a small scanner that looks only at the place where the
 //! format declares it, skipping comments and quoted text.
 
+use jgrapht_io::gml::GmlStringSyntax;
+
 use super::Fmt;
 
-pub fn directed(fmt: Fmt, text: &str) -> bool {
+pub fn directed(fmt: Fmt, syntax: GmlStringSyntax, text: &str) -> bool {
     match fmt {
         Fmt::Dot => dot(text),
-        Fmt::Gml => gml(text),
+        Fmt::Gml => gml(text, syntax == GmlStringSyntax::JavaEscapes),
         Fmt::GraphMl => {
             xml_attribute(text, "graph", "edgedefault").is_some_and(|v| v == "directed")
         }
@@ -53,7 +55,8 @@ enum Token<'a> {
     Word(&'a str),
 }
 
-fn gml_tokens(text: &str) -> Vec<Token<'_>> {
+/// With `escapes` a backslash in a string escapes the character after it.
+fn gml_tokens(text: &str, escapes: bool) -> Vec<Token<'_>> {
     let bytes = text.as_bytes();
     let mut tokens = Vec::new();
     let mut i = 0;
@@ -67,7 +70,7 @@ fn gml_tokens(text: &str) -> Vec<Token<'_>> {
             b'"' => {
                 i += 1;
                 while i < bytes.len() && bytes[i] != b'"' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                    i += if escapes && bytes[i] == b'\\' { 2 } else { 1 };
                 }
                 i += 1;
                 tokens.push(Token::Str);
@@ -97,8 +100,8 @@ fn gml_tokens(text: &str) -> Vec<Token<'_>> {
 }
 
 /// `directed 1` among the keys of the outermost `graph [ ... ]`.
-fn gml(text: &str) -> bool {
-    let tokens = gml_tokens(text);
+fn gml(text: &str, escapes: bool) -> bool {
+    let tokens = gml_tokens(text, escapes);
     let mut depth = 0usize;
     let mut i = 0;
     while i < tokens.len() {

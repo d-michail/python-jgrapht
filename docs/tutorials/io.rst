@@ -37,7 +37,7 @@ Things to know
 * **Vertex identifiers.** Files name their vertices with strings (or integers for DIMACS, GML and
   graph6); by default those are the vertices of the new graph. Use ``vertex_factory=int`` to
   convert them. Writing numbers the vertices ``1, 2, ...`` unless you give ``vertex_id``, for
-  example ``vertex_id=str`` to keep the names. Identifiers must be distinct.
+  example ``vertex_id=str`` to keep the names. Identifiers must be distinct, and integers for GML.
 * **Direction** is read from the document where the format declares it; pass ``directed=`` to
   override it.
 * **Sparse graphs.** ``sparse=True`` returns a :class:`SparseGraph`, whose vertices are the numbers
@@ -90,6 +90,6 @@ holds the specification, the coordinates and the tour; neither is written back.
 Errors
 ======
 
-Malformed documents, unknown formats and unsupported options raise :class:`GraphError`; a missing
-file raises ``OSError``. Exceptions raised by your own callbacks (``vertex_id``,
+Malformed documents, unknown formats and unsupported options raise :class:`GraphError`; for GML, DOT
+and JSON the message gives the line and column of a syntax error. A missing file raises ``OSError``. Exceptions raised by your own callbacks (``vertex_id``,
 ``vertex_factory``, attribute functions) propagate unchanged.

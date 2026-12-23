@@ -1,5 +1,42 @@
 # Changelog
 
+## [2.2.0] - 2026-12-23
+
+### Added
+- `vertex_id` option for writing GML, so that a file keeps its vertex identifiers. They must be
+  integers.
+- `string_syntax="entities"` option for reading GML files that follow the GML specification, with
+  entities such as `&quot;` and literal backslashes. The default is still JGraphT's dialect.
+- Syntax errors in GML, DOT and JSON documents give the line and column.
+
+### Changed
+- Built on `jgrapht` and `jgrapht-io` 1.2.1.
+- Writing GML always escapes `"` and `\` in strings; `escape_strings=True` also escapes newlines and
+  tabs.
+- Reading GML decodes all backslash escapes: `\n` in a file is now a newline, also in files with
+  literal backslashes written by earlier versions. `string_syntax="entities"` keeps backslashes.
+- Writing GML raises `GraphError` for edge identifiers that are not integers, infinite or NaN numbers,
+  and attribute names with characters other than letters, digits and underscores.
+- Reading DOT: a value with a backslash directly before a quote (`"a\\"b"`), as earlier versions wrote
+  it, is an error.
+- GML, JSON and DOT documents nested more than 128 levels deep raise `GraphError`.
+- Reading GEXF also stores the `label` and `type` of edges and the `pid` of vertices, and GraphML text
+  keeps its leading and trailing whitespace.
+
+### Fixed
+- Text with quotes, backslashes, newlines, non-ASCII characters or `<&>` survives writing and reading
+  in DOT, GEXF, GML, GraphML and JSON. Before, GML garbled non-ASCII text, GraphML dropped `&amp;` and
+  CDATA sections, and GML and DOT wrote files that could not be read back.
+- Deeply nested GML, JSON and DOT documents crashed the interpreter.
+- GML numbers such as `1.5E3` and `+2` were rejected.
+- DOT identifiers that are keywords, such as a vertex named `node`, are written in quotes.
+- Truncated GraphML and GEXF documents were accepted.
+- Writing GraphML silently dropped attributes named `label` or `weight`, and the values of all but one
+  when the graph, its vertices and its edges had attributes with the same name.
+- Writing GraphML with `vertex_labels=True` or `edge_labels=True` ignored the attribute `label` and
+  wrote the vertex identifier or an empty label.
+- The order of the attribute declarations in GraphML and GEXF changed from run to run.
+
 ## [2.1.0] - 2026-12-23
 
 ### Added
