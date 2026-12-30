@@ -6,7 +6,7 @@ Cycles
 .. currentmodule:: jgrapht
 
 Cycle detection and enumeration, cycle bases, Eulerian cycles, the Chinese postman problem,
-minimum mean cycles, and chordal graphs (perfect elimination orders and holes).
+minimum mean cycles, shortest cycles through a vertex, and chordal graphs (perfect elimination orders and holes).
 
 Example
 =======
@@ -38,6 +38,7 @@ Functions
 .. autofunction:: eulerian_cycle
 .. autofunction:: chinese_postman
 .. autofunction:: minimum_mean_cycle
+.. autofunction:: shortest_directed_cycle_through
 .. autofunction:: is_chordal
 .. autofunction:: perfect_elimination_order
 .. autofunction:: chordal_hole

@@ -1,4 +1,6 @@
 import random
+from fractions import Fraction
+from itertools import combinations
 
 import pytest
 
@@ -146,6 +148,135 @@ def test_perfect_matching_infeasible(sparse):
     star = build(4, [(0, 1), (0, 2), (0, 3)], [1.0, 1.0, 1.0], sparse=sparse)
     with pytest.raises(jg.GraphError):  # even, but no perfect matching exists
         jg.perfect_matching(star)
+
+
+# ------------------------------------------------------------ exact weights and duals
+
+
+def best_weight(g, w, sign, perfect):
+    """The best weight of a (perfect) matching by brute force, or None; ``sign`` is 1 for a maximum."""
+    ends = [(g.edge_source(e), g.edge_target(e)) for e in range(len(w))]
+    best = None
+    for k in [len(g) // 2] if perfect else range(len(g) // 2 + 1):
+        for chosen in combinations(range(len(w)), k):
+            if len({v for e in chosen for v in ends[e]}) == 2 * k:
+                total = sum(w[e] for e in chosen)
+                if best is None or sign * total > sign * best:
+                    best = total
+    return best
+
+
+def check_dual(g, m, w, sign, perfect, tolerance=0):
+    """The documented optimality conditions of ``m.dual``."""
+    u, z = m.dual.vertices, m.dual.blossoms
+    assert set(u) == set(g.vertices())
+    assert all(isinstance(b, frozenset) and len(b) % 2 == 1 and len(b) >= 3 for b in z)
+    # the sign of the blossoms: for perfect matchings they count the edges that leave them
+    assert all(sign * x * (-1 if perfect else 1) > 0 for x in z.values())
+    for e in g.edges():
+        a, b = g.edge_source(e), g.edge_target(e)
+        if a == b:
+            continue
+        inside = 1 if perfect else 2
+        slack = sign * (u[a] + u[b] + sum(x for s, x in z.items() if len(s & {a, b}) == inside) - w[e])
+        assert slack >= -tolerance
+        if e in m.edges:
+            assert slack <= tolerance
+    if perfect:
+        total = sum(u.values()) + sum(z.values())
+    else:
+        assert all(sign * x >= -tolerance for x in u.values())
+        assert all(abs(u[v]) <= tolerance for v in u if not m.is_matched(v))
+        total = sum(u.values()) + sum(x * (len(s) // 2) for s, x in z.items())
+    assert abs(total - m.weight) <= tolerance
+
+
+@both
+@pytest.mark.parametrize("objective", ["minimize", "maximize"])
+@pytest.mark.parametrize("perfect", [False, True])
+@pytest.mark.parametrize("offset", [0, 2**60, 10**50], ids=["small", "i128", "big"])
+def test_exact_matchings_against_brute_force(sparse, objective, perfect, offset):
+    rng = random.Random(7)
+    sign = 1 if objective == "maximize" else -1
+    blossoms = 0
+    for _ in range(40):
+        n = 6 if perfect else rng.choice([5, 6, 7])
+        edges = [e for e in combinations(range(n), 2) if rng.random() < 0.7] + [(0, 0)]
+        # without an offset the weights have both signs, so that a minimum is not trivial
+        w = [rng.randint(-9, 9) + (sign * offset if not perfect else offset) for _ in edges]
+        g = build(n, edges, sparse=sparse)
+        expected = best_weight(g, w, sign, perfect)
+        run = jg.perfect_matching if perfect else jg.weighted_matching
+        kw = {"objective": objective, "weights": dict(enumerate(w)), "dual": True}
+        if not perfect:
+            kw["algorithm"] = "blossom"
+        if expected is None:
+            with pytest.raises(jg.GraphError):
+                run(g, **kw)
+            continue
+        m = run(g, **kw)
+        assert type(m.weight) is int
+        assert m.weight == expected == sum(w[e] for e in m)
+        assert all(isinstance(x, Fraction) for x in [*m.dual.vertices.values(), *m.dual.blossoms.values()])
+        check_dual(g, m, w, sign, perfect)
+        blossoms += len(m.dual.blossoms)
+    assert blossoms > 0  # the instances exercise them
+
+
+@both
+@pytest.mark.parametrize("objective", ["minimize", "maximize"])
+@pytest.mark.parametrize("perfect", [False, True])
+def test_dual_of_float_weights(sparse, objective, perfect):
+    rng = random.Random(3)
+    for _ in range(20):
+        edges = list(combinations(range(8), 2))
+        w = [rng.uniform(-5, 5) for _ in edges]
+        g = build(8, edges, w, sparse=sparse)
+        if perfect:
+            m = jg.perfect_matching(g, objective, dual=True)
+        else:
+            m = jg.weighted_matching(g, "blossom", objective, dual=True)
+        assert type(m.weight) is float
+        assert type(m.dual.vertices[0]) is float
+        check_dual(g, m, w, 1 if objective == "maximize" else -1, perfect, tolerance=1e-6)
+
+
+@both
+def test_exact_weights_resolve_what_floats_cannot(sparse):
+    big = 2**54
+    w = [big, 1, big, 2]
+    g = build(4, [(0, 1), (2, 3), (0, 2), (1, 3)], [float(x) for x in w], sparse=sparse)
+    m = jg.perfect_matching(g, "maximize", weights=lambda e: w[e])
+    assert m.weight == big + 2 and sorted(m.edges) == [2, 3]
+    assert repr(m) == f"Matching(size=2, weight={big + 2})"
+    assert m.dual is None
+
+
+def test_exact_weights_of_labelled_graphs():
+    g = jg.Graph()
+    for v in "abc":
+        g.add_vertex(v)
+    g.add_edge("a", "b", edge="ab")
+    g.add_edge("b", "c", edge="bc")
+    m = jg.weighted_matching(g, "blossom", weights={"ab": 1, "bc": 3}, dual=True)
+    assert m.edges == ["bc"] and m.weight == 3
+    assert set(m.dual.vertices) == {"a", "b", "c"}
+    assert repr(m.dual) == "MatchingDual(vertices=3, blossoms=0)"
+
+
+def test_invalid_exact_weights():
+    g = build(2, [(0, 1)])
+    with pytest.raises(jg.GraphError, match="no weight for the edge 0"):
+        jg.perfect_matching(g, weights={})
+    with pytest.raises(TypeError):
+        jg.perfect_matching(g, weights={0: 1.5})
+    with pytest.raises(TypeError, match="dict or a function"):
+        jg.perfect_matching(g, weights=[1])
+    with pytest.raises(ZeroDivisionError):  # exceptions of the function propagate
+        jg.perfect_matching(g, weights=lambda e: 1 // 0)
+    for kw in ({"weights": {0: 1}}, {"dual": True}):
+        with pytest.raises(jg.GraphError, match="blossom"):
+            jg.weighted_matching(g, **kw)
 
 
 # ------------------------------------------------------------ bipartite

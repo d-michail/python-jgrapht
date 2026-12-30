@@ -2,6 +2,7 @@
 
 use jgrapht::Graph as _;
 use jgrapht::alg::connectivity::connected_components;
+use jgrapht::alg::cycle;
 use jgrapht::alg::cycle::{
     ChinesePostman, ChordalityInspector, CycleBasisAlgorithm, CycleDetector, DirectedSimpleCycles,
     EulerianCycleAlgorithm, HawickJamesSimpleCycles, HierholzerEulerianCycle,
@@ -137,6 +138,22 @@ fn minimum_mean_cycle(
     })
 }
 
+/// A directed cycle of minimum weight through ``vertex``, as a :class:`GraphPath` that starts and
+/// ends there, or ``None`` if no cycle contains the vertex. A self-loop is a cycle. Raises
+/// :class:`GraphError` if an edge reachable from the vertex has a negative weight.
+#[pyfunction]
+fn shortest_directed_cycle_through(
+    py: Python<'_>,
+    graph: &Bound<'_, PyAny>,
+    vertex: &Bound<'_, PyAny>,
+) -> PyResult<Option<GraphPath>> {
+    dispatch_directed!(graph, |g, lab| {
+        let v = lab.vertex_id(py, vertex)?;
+        let cycle = cycle::shortest_directed_cycle_through(g, &v).map_err(graph_error)?;
+        Ok(cycle.map(|w| lab.path(py, &w)))
+    })
+}
+
 fn order(name: &str) -> PyResult<IterationOrder> {
     match name {
         "mcs" => Ok(IterationOrder::Mcs),
@@ -216,6 +233,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(eulerian_cycle, m)?)?;
     m.add_function(wrap_pyfunction!(chinese_postman, m)?)?;
     m.add_function(wrap_pyfunction!(minimum_mean_cycle, m)?)?;
+    m.add_function(wrap_pyfunction!(shortest_directed_cycle_through, m)?)?;
     m.add_function(wrap_pyfunction!(is_chordal, m)?)?;
     m.add_function(wrap_pyfunction!(perfect_elimination_order, m)?)?;
     m.add_function(wrap_pyfunction!(chordal_hole, m)?)?;

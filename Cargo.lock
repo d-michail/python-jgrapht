@@ -4,11 +4,13 @@ version = 4
 
 [[package]]
 name = "_jgrapht_rs"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
+ "dashu-int",
  "indexmap",
  "jgrapht",
  "jgrapht-io",
+ "num-bigint",
  "pyo3",
  "rand",
 ]
@@ -111,9 +113,9 @@ dependencies = [
 
 [[package]]
 name = "jgrapht"
-version = "1.2.1"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9ea2c9b82dd9dbabf3c5bdc911adea663dc0e81a26e78d5e8af90a31ce2376e"
+checksum = "f26ddc1b68f67dbb05b2350e40efb0d8b71e37c84dd6e58ee8c8484218bdc53c"
 dependencies = [
  "dashu-float",
  "dashu-int",
@@ -125,9 +127,9 @@ dependencies = [
 
 [[package]]
 name = "jgrapht-io"
-version = "1.2.1"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1893bc57cfa7a59f8ef3ac6574cf7e40516a6363cb0e6fe5a0d3eaa74687c0b2"
+checksum = "16e283e4728761bbe70c9874e4bbed8a199f4f5df13b9f759e9fb9dd08e0f887"
 dependencies = [
  "indexmap",
  "jgrapht",
