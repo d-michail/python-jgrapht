@@ -202,6 +202,30 @@ def test_minimum_mean_cycle_of_a_dag_is_none(sparse):
 
 
 @both
+def test_shortest_directed_cycle_through(sparse):
+    edges = [(0, 1), (1, 2), (2, 0), (1, 0), (3, 0), (2, 2)]
+    g = build(4, edges, [1.0, 1.0, 1.0, 5.0, 1.0, 7.0], directed=True, sparse=sparse)
+    c = jg.shortest_directed_cycle_through(g, 0)
+    assert (c.vertices, c.edges, c.weight) == ([0, 1, 2, 0], [0, 1, 2], 3.0)
+    assert jg.shortest_directed_cycle_through(g, 1).vertices == [1, 2, 0, 1]
+    assert jg.shortest_directed_cycle_through(g, 3) is None  # on no cycle
+    loop = build(1, [(0, 0)], [4.0], directed=True, sparse=sparse)
+    c = jg.shortest_directed_cycle_through(loop, 0)
+    assert (c.vertices, c.edges, c.weight) == ([0, 0], [0], 4.0)
+
+
+@both
+def test_shortest_directed_cycle_through_errors(sparse):
+    g = build(2, [(0, 1), (1, 0)], [1.0, -2.0], directed=True, sparse=sparse)
+    with pytest.raises(jg.GraphError):  # negative weight
+        jg.shortest_directed_cycle_through(g, 0)
+    with pytest.raises(jg.GraphError):
+        jg.shortest_directed_cycle_through(g, 5)
+    with pytest.raises(jg.GraphError):
+        jg.shortest_directed_cycle_through(build(2, [(0, 1)], sparse=sparse), 0)
+
+
+@both
 def test_minimum_mean_cycle_needs_a_directed_graph(sparse):
     with pytest.raises(jg.GraphError):
         jg.minimum_mean_cycle(build(3, [(0, 1)], [1.0], sparse=sparse))

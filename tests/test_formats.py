@@ -414,7 +414,8 @@ def quoted():
 def test_lemon_escape_strings():
     g = quoted()
     plain = jg.graph_to_string(g, "lemon", vertex_id=str, edge_weights=True)
-    assert 'a "q"\tb\\c\t2.5' in plain
+    # an identifier with whitespace is always quoted, or the file could not be read
+    assert '"a \\"q\\""\tb\\c\t2.5' in plain
     escaped = jg.graph_to_string(g, "lemon", vertex_id=str, edge_weights=True, escape_strings=True)
     assert '"a \\"q\\""\t"b\\\\c"\t2.5' in escaped
     assert "weight" not in jg.graph_to_string(g, "lemon", vertex_id=str)
@@ -895,3 +896,94 @@ def test_attribute_declarations_follow_the_order_of_the_graph(fmt):
     text = jg.graph_to_string(g, fmt)
     declared = re.findall(r'(?:attr\.name|title)="(n\d+)"', text)
     assert declared == names[:20] * 2
+
+
+# ------------------------------------------------------------ exports that would lose data
+
+
+def one_vertex(**attrs):
+    g = jg.Graph()
+    g.add_vertex("v")
+    g.vertex_attrs["v"].update(attrs)
+    return g
+
+
+def test_gexf_keeps_the_label_attribute():
+    text = jg.graph_to_string(one_vertex(label="hello"), "gexf", vertex_id=str)
+    assert '<node id="v" label="hello"' in text
+    assert jg.parse_graph(text, "gexf").vertex_attrs["v"]["label"] == "hello"
+    assert 'label="v"' in jg.graph_to_string(one_vertex(), "gexf", vertex_id=str)
+
+
+@pytest.mark.parametrize("name", ["x y", "node"])
+def test_dot_quotes_attribute_names(name):
+    text = jg.graph_to_string(one_vertex(**{name: "1"}), "dot", vertex_id=str)
+    assert jg.parse_graph(text, "dot").vertex_attrs["v"][name] == "1"
+
+
+@pytest.mark.parametrize("fmt", ["graphml", "gexf"])
+def test_xml_rejects_control_characters(fmt):
+    with pytest.raises(jg.GraphError):
+        jg.graph_to_string(one_vertex(t="\x01"), fmt)
+
+
+def test_parallel_edges_that_a_format_cannot_hold():
+    g = jg.Graph(directed=True, allow_multiple_edges=True)
+    g.add_vertex(0)
+    g.add_vertex(1)
+    g.add_edge(0, 1)
+    g.add_edge(0, 1)
+    for fmt in ("graph6", "csv"):
+        with pytest.raises(jg.GraphError):
+            jg.graph_to_string(g, fmt, variant={"graph6": "digraph6", "csv": "matrix"}[fmt])
+
+
+def test_identifiers_that_a_format_cannot_hold():
+    g = jg.Graph()
+    g.add_vertex("a b")
+    for fmt in ("matrix", "dimacs"):
+        with pytest.raises(jg.GraphError):
+            jg.graph_to_string(g, fmt, vertex_id=str)
+
+
+def test_json_collection_names_must_differ():
+    with pytest.raises(jg.GraphError):
+        jg.graph_to_string(one_vertex(), "json", vertices_name="x", edges_name="x")
+
+
+def test_dot_strict_graph_merges_the_attributes_of_a_repeated_edge():
+    g = jg.parse_graph("strict graph { a -- b [x=1]; a -- b [y=2]; }", "dot")
+    [e] = g.edges()
+    assert dict(g.edge_attrs[e]) == {"x": "1", "y": "2"}
+
+
+def test_dot_subgraphs_write_parallel_edges_once():
+    g = jg.Graph(allow_multiple_edges=True)
+    g.add_vertex(0)
+    g.add_vertex(1)
+    g.add_edge(0, 1)
+    g.add_edge(0, 1)
+    sub = {"vertices": [0, 1], "edges": g.edges(), "cluster_attributes": {"color": "red"}}
+    text = jg.graph_to_string(g, "dot", subgraphs={"c": sub})
+    back = jg.parse_graph(text, "dot")
+    assert (len(back), len(back.edges())) == (2, 2)
+    assert "graph [" in text
+
+
+def test_graphml_applies_the_default_of_a_graph_attribute():
+    text = """<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+      <key id="k" for="graph" attr.name="colour" attr.type="string"><default>red</default></key>
+      <graph edgedefault="undirected"><node id="a"/></graph></graphml>"""
+    assert jg.parse_graph(text, "graphml").graph_attrs["colour"] == "red"
+
+
+def test_gexf_applies_the_default_of_an_attribute():
+    text = jg.graph_to_string(
+        one_vertex(), "gexf", vertex_id=str, vertex_attribute_types={"c": ("string", "red")}
+    )
+    assert jg.parse_graph(text, "gexf").vertex_attrs["v"]["c"] == "red"
+
+
+def test_dimacs_rejects_an_invalid_weight():
+    with pytest.raises(jg.GraphError):
+        jg.parse_graph("p sp 2 1\na 1 2 x\n", "dimacs", weighted=True)

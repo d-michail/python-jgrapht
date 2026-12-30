@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.3.0] - 2026-12-30
+
+### Added
+- `shortest_directed_cycle_through`: a directed cycle of minimum weight through a given vertex.
+- `weights` option of `perfect_matching` and `weighted_matching` (with `algorithm="blossom"`): exact
+  matchings with integer weights of any size. `Matching.weight` is then an `int`.
+- `dual=True` option of the same functions: `Matching.dual` is a `MatchingDual`, values of the vertices
+  and blossoms that prove that the matching is optimal. They are exact with integer `weights`.
+
+### Changed
+- Built on `jgrapht` and `jgrapht-io` 1.4.0.
+- Exports that would lose data or write an invalid file raise `GraphError`: parallel edges in digraph6
+  and CSV matrices, control characters in GraphML and GEXF, matrix identifiers with whitespace, DIMACS
+  identifiers that are not integers, and JSON collections with the same name.
+- Reading DIMACS raises `GraphError` for an edge weight that is not a number; it was ignored.
+- Writing LEMON quotes identifiers with whitespace and those that start with `"`, `#` or `@`, also
+  without `escape_strings=True`.
+
+### Fixed
+- Writing GEXF dropped the attribute `label` of a vertex and wrote its identifier instead.
+- Writing DOT quotes attribute names that need it, such as `x y` and `node`, writes the
+  `cluster_attributes` of a subgraph as such and not as a vertex, and writes parallel edges in
+  subgraphs once.
+- Reading DOT dropped the attributes of a repeated edge in a `strict` graph.
+- Reading GEXF and GraphML ignored some default values of attributes, and GraphML empty `<data/>`
+  elements.
+- Some graphs with 2, 4, 8 or 16 vertices were read from sparse6 with an additional loop.
+- Writing Visio quotes identifiers with commas, quotes or line breaks.
+
 ## [2.2.0] - 2026-12-23
 
 ### Added

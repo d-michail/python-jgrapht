@@ -88,7 +88,8 @@ Options
    * - ``edge_types``, ``meta``, ``creator``, ``keywords``, ``description``
      - gexf
    * - ``escape_strings``
-     - gml: also escape newlines and tabs (quotes and backslashes always are); lemon
+     - gml: also escape newlines and tabs (quotes and backslashes always are); lemon: quote and escape
+       all identifiers, not only those that need it
    * - ``vertices_name``, ``edges_name``
      - json
 
